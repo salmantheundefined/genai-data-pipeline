@@ -1,11 +1,11 @@
 """
-Tests for the GenAI report generation module.
+Tests for the LangChain-based GenAI report generation module.
 """
 import pytest
 
 from src.quality.metrics import TableQualityReport, ColumnMetrics, QualityCheck, Severity
-from src.genai.prompt_builder import PromptBuilder
-from src.genai.llm_client import LLMClient
+from src.genai.prompt_builder import build_prompt_template, get_prompt_variables, build_chain
+from src.genai.llm_client import get_llm, get_mock_response
 
 
 @pytest.fixture
@@ -65,41 +65,45 @@ def sample_report():
 
 
 class TestPromptBuilder:
-    def test_build_prompt(self, sample_report):
-        builder = PromptBuilder()
-        prompt = builder.build_prompt(sample_report)
+    def test_build_prompt_template(self):
+        template = build_prompt_template()
+        assert template is not None
+        # Should have system and human messages
+        assert len(template.messages) == 2
 
-        assert "test_orders" in prompt
-        assert "75.0/100" in prompt
-        assert "1,000" in prompt  # Bronze rows
-        assert "980" in prompt  # Silver rows
+    def test_get_prompt_variables(self, sample_report):
+        variables = get_prompt_variables(sample_report)
 
-    def test_build_messages(self, sample_report):
-        builder = PromptBuilder()
-        messages = builder.build_messages(sample_report)
+        assert variables["table_name"] == "test_orders"
+        assert variables["quality_score"] == 75.0
+        assert variables["critical_count"] == 0
+        assert variables["warning_count"] == 2
+        assert "1,000" in variables["bronze_rows"]
+        assert "metrics_json" in variables
 
-        assert len(messages) == 1
-        assert messages[0]["role"] == "user"
+    def test_prompt_template_renders(self, sample_report):
+        template = build_prompt_template()
+        variables = get_prompt_variables(sample_report)
+        messages = template.format_messages(**variables)
 
-    def test_system_prompt(self):
-        builder = PromptBuilder()
-        system = builder.get_system_prompt()
-
-        assert "data engineer" in system.lower()
-        assert "markdown" in system.lower()
+        # System message should mention data engineer
+        assert "data engineer" in messages[0].content.lower()
+        # Human message should contain the table name
+        assert "test_orders" in messages[1].content
 
 
 class TestLLMClient:
-    def test_mock_response_without_key(self):
+    def test_no_key_returns_none(self):
         config = {"genai": {"provider": "anthropic", "api_key": ""}}
-        client = LLMClient(config)
-        response = client.generate("system", [{"role": "user", "content": "test"}])
+        llm = get_llm(config)
+        assert llm is None
 
+    def test_mock_response(self):
+        response = get_mock_response()
         assert "Mock" in response or "mock" in response.lower()
+        assert "LLM_API_KEY" in response
 
     def test_unsupported_provider(self):
         config = {"genai": {"provider": "unsupported", "api_key": "fake-key"}}
-        client = LLMClient(config)
-
         with pytest.raises(ValueError, match="Unsupported LLM provider"):
-            client.generate("system", [{"role": "user", "content": "test"}])
+            get_llm(config)

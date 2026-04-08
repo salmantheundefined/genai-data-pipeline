@@ -1,20 +1,21 @@
 """
-Prompt builder — converts quality metrics into structured LLM prompts.
+Prompt builder — uses LangChain prompt templates for structured report generation.
 """
 import json
+
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
 
 from src.quality.metrics import TableQualityReport
 
 
-class PromptBuilder:
-    """Builds LLM prompts from quality report data."""
-
-    SYSTEM_PROMPT = """You are a senior data engineer reviewing automated data quality reports.
+# System prompt as a constant
+SYSTEM_PROMPT = """You are a senior data engineer reviewing automated data quality reports.
 Your job is to analyze the metrics provided and generate a clear, actionable data quality report.
 
 Guidelines:
 - Use markdown formatting with headers and bullet points
-- Categorize issues by severity: 🔴 Critical, 🟡 Warning, 🟢 Healthy
+- Categorize issues by severity: CRITICAL, WARNING, HEALTHY
 - For each issue, explain the business impact and suggest a fix
 - Include a brief executive summary at the top
 - End with recommended next steps
@@ -22,26 +23,23 @@ Guidelines:
 - If the data quality is good, say so confidently
 - Keep the tone professional but accessible"""
 
-    def build_prompt(self, report: TableQualityReport) -> str:
-        """Build the user prompt with serialized quality metrics."""
-        metrics_json = json.dumps(report.to_dict(), indent=2, default=str)
-
-        prompt = f"""Analyze the following data quality metrics and generate a comprehensive quality report.
+# Human prompt template with variables
+HUMAN_TEMPLATE = """Analyze the following data quality metrics and generate a comprehensive quality report.
 
 ## Pipeline Context
-- **Table**: {report.table_name}
-- **Generated at**: {report.generated_at}
-- **Overall quality score**: {report.quality_score}/100
+- **Table**: {table_name}
+- **Generated at**: {generated_at}
+- **Overall quality score**: {quality_score}/100
 
 ## Row Counts Across Layers
-- Bronze (raw): {report.bronze_row_count:,}
-- Silver (cleaned): {report.silver_row_count:,}
-- Gold (aggregated): {report.gold_row_count:,}
+- Bronze (raw): {bronze_rows}
+- Silver (cleaned): {silver_rows}
+- Gold (aggregated): {gold_rows}
 
 ## Quality Checks Summary
-- Critical issues: {len(report.critical_checks)}
-- Warnings: {len(report.warning_checks)}
-- Healthy checks: {len(report.healthy_checks)}
+- Critical issues: {critical_count}
+- Warnings: {warning_count}
+- Healthy checks: {healthy_count}
 
 ## Full Metrics (JSON)
 ```json
@@ -56,13 +54,33 @@ Generate a data quality report in markdown format with:
 5. Column-level highlights (focus on problematic columns)
 6. Recommended next steps for the data engineering team"""
 
-        return prompt
 
-    def build_messages(self, report: TableQualityReport) -> list[dict]:
-        """Build the full messages array for the LLM API call."""
-        return [
-            {"role": "user", "content": self.build_prompt(report)},
-        ]
+def build_prompt_template() -> ChatPromptTemplate:
+    """Build a LangChain ChatPromptTemplate for report generation."""
+    return ChatPromptTemplate.from_messages([
+        ("system", SYSTEM_PROMPT),
+        ("human", HUMAN_TEMPLATE),
+    ])
 
-    def get_system_prompt(self) -> str:
-        return self.SYSTEM_PROMPT
+
+def build_chain(llm):
+    """Build a LangChain chain: prompt -> LLM -> string output."""
+    prompt = build_prompt_template()
+    output_parser = StrOutputParser()
+    return prompt | llm | output_parser
+
+
+def get_prompt_variables(report: TableQualityReport) -> dict:
+    """Extract prompt variables from a quality report."""
+    return {
+        "table_name": report.table_name,
+        "generated_at": report.generated_at,
+        "quality_score": report.quality_score,
+        "bronze_rows": f"{report.bronze_row_count:,}",
+        "silver_rows": f"{report.silver_row_count:,}",
+        "gold_rows": f"{report.gold_row_count:,}",
+        "critical_count": len(report.critical_checks),
+        "warning_count": len(report.warning_checks),
+        "healthy_count": len(report.healthy_checks),
+        "metrics_json": json.dumps(report.to_dict(), indent=2, default=str),
+    }

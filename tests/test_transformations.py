@@ -47,19 +47,24 @@ def sample_df(spark):
 class TestBronzeLayer:
     def test_write_and_read(self, spark, config, sample_df):
         bronze = BronzeLayer(spark, config)
-        result = bronze.add_metadata(sample_df, "test_table")
+        result = bronze.write(sample_df, "test_table")
 
         assert "_bronze_loaded_at" in result.columns
         assert "_bronze_table" in result.columns
         assert result.count() == 5
 
+        # Read back
+        read_df = bronze.read("test_table")
+        assert read_df.count() == 5
+
     def test_list_tables(self, spark, config, sample_df):
         bronze = BronzeLayer(spark, config)
-        result_a = bronze.add_metadata(sample_df, "table_a")
-        result_b = bronze.add_metadata(sample_df, "table_b")
+        bronze.write(sample_df, "table_a")
+        bronze.write(sample_df, "table_b")
 
-        assert result_a.count() == 5
-        assert result_b.count() == 5
+        tables = bronze.list_tables()
+        assert "table_a" in tables
+        assert "table_b" in tables
 
 
 class TestSilverLayer:

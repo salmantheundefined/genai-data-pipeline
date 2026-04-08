@@ -5,9 +5,11 @@ pyspark==3.5.4
 pyyaml>=6.0
 python-dotenv>=1.0.0
 
-# GenAI
-anthropic>=0.39.0
-openai>=1.12.0
+# LangChain + GenAI
+langchain>=0.3.0
+langchain-core>=0.3.0
+langchain-anthropic>=0.3.0
+langchain-openai>=0.3.0
 
 # Audit & Storage
 sqlalchemy>=2.0.0
@@ -20,5 +22,5 @@ rich>=13.7.0
 pytest>=8.0.0
 pytest-cov>=4.1.0
 
-# HTTP (for API loader)
+# HTTP (for data fetcher)
 requests>=2.31.0
