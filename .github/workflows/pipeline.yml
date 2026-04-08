@@ -1,0 +1,119 @@
+name: GenAI Data Quality Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+env:
+  PYTHON_VERSION: '3.11'
+  JAVA_VERSION: '11'
+
+jobs:
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: ${{ env.JAVA_VERSION }}
+      - run: pip install --upgrade pip && pip install -r requirements.txt
+      - run: pytest tests/ -v --tb=short --junitxml=test-results.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: test-results.xml
+
+  pipeline:
+    name: Run Pipeline (Real E-Commerce Data)
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.ref == 'refs/heads/main' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Install dependencies
+        run: pip install --upgrade pip && pip install -r requirements.txt
+
+      - name: Run pipeline — fetch real data + process + generate reports
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          echo "== Fetching real Brazilian e-commerce data from Olist =="
+          echo "== Processing through Bronze > Silver > Gold > Quality > GenAI =="
+          python main.py --max-datasets 5 2>&1 | tee pipeline-output.log
+
+      - name: Display pipeline summary
+        if: always()
+        run: |
+          echo "## Pipeline Results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Data Source**: Brazilian E-Commerce (Olist) — 100K+ real orders" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          if [ -d "reports" ] && [ "$(ls -A reports/*.md 2>/dev/null)" ]; then
+            echo "### Generated Reports" >> $GITHUB_STEP_SUMMARY
+            for report in reports/*.md; do
+              echo "#### $(basename $report)" >> $GITHUB_STEP_SUMMARY
+              head -25 "$report" >> $GITHUB_STEP_SUMMARY
+              echo "" >> $GITHUB_STEP_SUMMARY
+              echo "---" >> $GITHUB_STEP_SUMMARY
+            done
+          fi
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Pipeline Log (last 40 lines)" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          tail -40 pipeline-output.log >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload quality reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quality-reports
+          path: reports/
+          retention-days: 90
+
+      - name: Upload pipeline data
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pipeline-data
+          path: |
+            data/lakehouse/
+            data/audit/
+          retention-days: 30
+
+      - name: Commit reports to repo
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add reports/ -f
+          git diff --staged --quiet || git commit -m "chore: quality reports [$(date -u +%Y-%m-%d)] — real Olist data"
+          git push

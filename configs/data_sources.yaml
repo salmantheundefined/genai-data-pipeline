@@ -1,0 +1,71 @@
+# Data source definitions for the pipeline
+# These are real e-commerce datasets from the Brazilian Olist marketplace
+# Source: https://www.kaggle.com/olistbr/brazilian-ecommerce (public dataset)
+# Hosted on GitHub for direct download without authentication
+
+base_url: "https://raw.githubusercontent.com/youssef02/Brazilian-E-Commerce-Public-Dataset-by-Olist/master"
+
+# Core datasets to download and process
+datasets:
+  orders:
+    url: "${base_url}/olist_orders_dataset.csv"
+    format: csv
+    description: "100K orders — core dataset with order status, timestamps, delivery dates"
+    row_estimate: 99441
+
+  order_items:
+    url: "${base_url}/olist_order_items_dataset.csv"
+    format: csv
+    description: "Order line items — product, seller, price, freight per item"
+    row_estimate: 112650
+
+  customers:
+    url: "${base_url}/olist_customers_dataset.csv"
+    format: csv
+    description: "Customer profiles — unique ID, zip code, city, state"
+    row_estimate: 99441
+
+  payments:
+    url: "${base_url}/olist_order_payments_dataset.csv"
+    format: csv
+    description: "Payment data — type (credit card, boleto, etc.), installments, value"
+    row_estimate: 103886
+
+  products:
+    url: "${base_url}/olist_products_dataset.csv"
+    format: csv
+    description: "Product catalog — category, dimensions, weight, photos"
+    row_estimate: 32951
+
+  sellers:
+    url: "${base_url}/olist_sellers_dataset.csv"
+    format: csv
+    description: "Seller profiles — zip code, city, state"
+    row_estimate: 3095
+
+  reviews:
+    url: "${base_url}/olist_order_reviews_dataset.csv"
+    format: csv
+    description: "Customer reviews — score (1-5), comment text, timestamps"
+    row_estimate: 99224
+
+# Gold layer aggregation definitions
+gold_aggregations:
+  revenue_by_state:
+    source: order_items
+    group_by: ["seller_state"]
+    agg_columns:
+      price: ["sum", "avg", "count"]
+      freight_value: ["sum", "avg"]
+
+  orders_by_status:
+    source: orders
+    group_by: ["order_status"]
+    agg_columns:
+      order_id: ["count"]
+
+  payments_by_type:
+    source: payments
+    group_by: ["payment_type"]
+    agg_columns:
+      payment_value: ["sum", "avg", "count"]
