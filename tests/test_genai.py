@@ -105,5 +105,6 @@ class TestLLMClient:
 
     def test_unsupported_provider(self):
         config = {"genai": {"provider": "unsupported", "api_key": "fake-key"}}
-        with pytest.raises(ValueError, match="Unsupported LLM provider"):
-            get_llm(config)
+        llm = get_llm(config)
+        # Error is caught internally, returns None
+        assert llm is None
